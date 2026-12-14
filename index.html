@@ -42,16 +42,13 @@ const $=id=>document.getElementById(id),cv=$('c'),ctx=cv.getContext('2d');
 const W=800,H=450,SUELO=390,CW=160,CH=80,LARGO=2400;
 const rnd=(a,b)=>a+Math.random()*(b-a);
 // n: nombre, d: daño, v: velocidad, r: alcance, c: hoja, e: filo, f: forma
+// costo: monedas para desbloquearla (0 = gratis desde el inicio)
 const ARMAS=[
- {n:'Hoja de Aprendiz',d:4,v:1.5,r:55,c:'#fff',e:'#9aa',f:'recta',t:'Sencilla y fiel.',esp:'Corte al aire'},
- {n:'Dragon Slayer',d:10,v:.5,r:100,c:'#8a6a4f',e:'#4ee0c0',f:'sierra',t:'Espadón brutal que mata dragones.',esp:'Tajo que parte la pantalla (x3)'},
- {n:'Zangetsu',d:5,v:2,r:70,c:'#5b4bd6',e:'#c9b8ff',f:'luna',t:'Filo lunar que lanza ondas.',esp:'Onda violeta horizontal'},
- {n:'Nichirin',d:6,v:3,r:68,c:'#ff8c2b',e:'#ffe08a',f:'onda',t:'Acero que arde al respirar.',esp:'Hileras de fuego que queman'},
- {n:'Mugen',d:8,v:1.5,r:90,c:'#8fe3ff',e:'#fff',f:'cristal',t:'Un filo helado e infinito.',esp:'Congela a los enemigos cercanos'},
- {n:'Tessaiga',d:7,v:2,r:70,c:'#ffe53b',e:'#fff',f:'rayo',t:'Colmillo que atraviesa todo.',esp:'Embestida que atraviesa'},
- {n:'Enma',d:6,v:2.5,r:68,c:'#b3123f',e:'#ff8fab',f:'gancho',t:'Negra, bebe la vida enemiga.',esp:'El siguiente golpe cura'},
- {n:'Elucidator',d:5,v:4,r:98,c:'#d7e0ff',e:'#7f8cff',f:'aguja',t:'Oscura, rápida y precisa.',esp:'Lluvia de estocadas'},
- {n:'Excalibur',d:9,v:1.8,r:82,c:'#7dffb0',e:'#ff9ff3',f:'doble',t:'La espada de luz sagrada.',esp:'Rayo de luz que te cura'}
+ {n:'Hoja de Aprendiz',d:4,v:1.5,r:55,c:'#fff',e:'#9aa',f:'recta',costo:0,t:'Sencilla y fiel.',esp:'Corte al aire'},
+ {n:'Dragon Slayer',d:10,v:.5,r:100,c:'#9aa0ad',e:'#ff3b30',f:'berserk',costo:0,t:'Espadón gris gigante de bordes rojos. Corta dragones.',esp:'Golpe Devastador: tajo lento x3 + temblor'},
+ {n:'Zangetsu',d:5,v:2,r:70,c:'#15151d',e:'#f2f2f7',f:'shinigami',costo:100,t:'Black blade rectangular con empuñadura blanca.',esp:'Getsuga Tensho: onda negra horizontal'},
+ {n:'Nichirin Roja',d:6,v:3.4,r:68,c:'#c8202f',e:'#ffffff',f:'katana',costo:200,t:'Katana curva roja de filo blanco. Respiración de llama.',esp:'Danza del Dios del Fuego: giro 360° ígneo'},
+ {n:'Excalibur',d:8,v:1.8,r:88,c:'#ffd94a',e:'#fff6c9',f:'sagrada',costo:300,t:'Espada dorada brillante envuelta en aura de luz.',esp:'"Excalibur!": rayo vertical que limpia la pantalla'}
 ];
 
 /* ===== ZONAS ===== (h/s: tono y saturación del fondo, c: color de cada enemigo [caminante, volador, saltador], jc: jefe, pc: partículas) */
@@ -61,14 +58,16 @@ const ZONAS=[
  {n:'Castillo Maldito',h:355,s:45,jf:'El Rey Caído',en:['Caballero esqueleto','Mago','Gárgola'],c:['#d8d0c0','#c03050','#707080'],jc:'#e8b84a',pc:'#ffd16688',suelo:'#180808'},
  {n:'Infierno Carmesí',h:8,s:75,jf:'Señor Demoníaco',en:['Demonio','Espectro','Dragón pequeño'],c:['#e0392b','#c9b8ff','#ff8c2b'],jc:'#ff3b1f',pc:'#ff8c2baa',suelo:'#200704'}
 ];
-// Espadas que desbloquea el jefe de cada zona (índices de ARMAS)
-const PREM=[[1],[2,3],[8,7,5],[6,4]];
+// Las espadas se desbloquean comprándolas con monedas (ARMAS[i].costo), no con jefes
 
 /* ===== 2. GUARDADO Y PROGRESIÓN ===== */
 let save={zona:0,monedas:0,arma:0,abiertas:[0],bajas:{},ud:{},uv:{}};
 try{Object.assign(save,JSON.parse(localStorage.getItem('hondonadas'))||{});}catch(e){}
 save.zona=Math.min(3,save.zona|0);
+// Migración: Dragon Slayer (1) es gratis desde el inicio; si venía de la versión anterior, mantener todo desbloqueado
+if(!save.abiertas.includes(1))save.abiertas=[...new Set([...save.abiertas,0,1,2,3,4])];
 const guardar=()=>{try{localStorage.setItem('hondonadas',JSON.stringify(save));}catch(e){}};
+const comprar=i=>{const c=ARMAS[i].costo|0;if(save.abiertas.includes(i)||save.monedas<c)return false;save.monedas-=c;save.abiertas.push(i);save.arma=i;return true;};
 const nivelArma=i=>1+Math.floor((save.bajas[i]||0)/10);
 const stats=i=>({d:Math.round(ARMAS[i].d*(1+.15*(save.ud[i]||0))*(1+.1*(nivelArma(i)-1))),v:+(ARMAS[i].v*(1+.08*(save.uv[i]||0))).toFixed(2),r:ARMAS[i].r});
 
@@ -114,8 +113,39 @@ function espada(g,i,x,y,ang,largo){
   else if(f==='gancho')poli([[6,-3],[L*.8,-3],[L,-13],[L+3,0],[L*.85,5],[6,3]]);
   else if(f==='aguja')poli([[6,-2],[L,0],[6,2]]);
   else if(f==='doble'){poli([[6,-7],[L,-6],[L*.8,-2],[6,-2]]);poli([[6,2],[L*.8,2],[L,6],[6,7]]);}
-  else poli([[6,-3],[L-8,-3],[L,0],[L-8,3],[6,3]]);
-  g.fillStyle=a.e;g.fillRect(3,-7,4,14);g.fillStyle='#4a2c22';g.fillRect(-9,-2,12,4);
+  else if(f==='berserk'){ // Dragon Slayer: espadón gris gigante rectangular con bordes rojos
+    g.fillStyle='#707684';g.fillRect(6,-15,L*.12,30); // refuerzo grueso junto a la guarda
+    g.fillStyle=a.c;g.strokeStyle=a.e;g.lineWidth=3;g.beginPath();g.rect(6,-13,L-6,26);g.fill();g.stroke();
+    g.fillStyle=a.e;g.fillRect(L-16,-13,16,26);g.fillRect(6,-13,L-6,3);g.fillRect(6,10,L-6,3); // punta y bordes rojos
+    g.strokeStyle=a.e;g.lineWidth=4;g.beginPath();g.moveTo(10,-20);g.lineTo(10,20);g.stroke(); // guarda roja
+    g.fillStyle='#2a1b12';g.fillRect(-16,-4,26,8); // empuñadura larga envuelta en cuero
+  }else if(f==='shinigami'){ // Zangetsu: hoja negra rectangular, venda y empuñadura blanca
+    g.fillStyle=a.c;g.strokeStyle='#000';g.lineWidth=2;g.beginPath();g.rect(6,-9,L-6,18);g.fill();g.stroke();
+    g.beginPath();g.moveTo(L,-9);g.lineTo(L+12,-4);g.lineTo(L+12,4);g.lineTo(L,9);g.closePath();g.fill();g.stroke();
+    g.fillStyle='#c9cbd8';g.fillRect(L*.52,-10,L*.16,20); // banda clara de la venda
+    g.strokeStyle=a.e;g.lineWidth=1.5;g.beginPath();g.moveTo(8,3);g.lineTo(L+8,2);g.stroke(); // filo blanco
+    g.fillStyle=a.e;g.fillRect(1,-11,6,22); // guarda cuadrada blanca
+    g.fillStyle=a.e;g.fillRect(-22,-3,24,6);g.fillStyle='#b9bdd0';g.fillRect(-22,-3,24,2); // empuñadura blanca
+  }else if(f==='katana'){ // Nichirin Roja: katana curva roja con filo blanco
+    g.lineJoin='round';
+    g.strokeStyle=a.c;g.lineWidth=11;g.beginPath();g.moveTo(6,2);g.quadraticCurveTo(L*.55,-8,L-6,-14);g.stroke(); // cuerpo rojo
+    g.strokeStyle=a.e;g.lineWidth=3;g.beginPath();g.moveTo(10,-3);g.quadraticCurveTo(L*.55,-13,L-4,-18);g.stroke(); // filo blanco
+    g.fillStyle=a.e;g.beginPath();g.arc(L-6,-14,4,0,7);g.fill(); // punta (kissaki)
+    g.strokeStyle='#1a1a22';g.lineWidth=4;g.beginPath();g.moveTo(2,4);g.lineTo(11,-2);g.stroke(); // habaki
+    g.save();g.translate(4,4);g.rotate(.5);
+    g.fillStyle='#14141c';g.fillRect(-30,-3.5,30,7); // tsuka negra
+    g.fillStyle='#e8e2cf';for(let k=0;k<4;k++)g.fillRect(-27+k*7,-4.5,3,9); // ito blanco
+    g.fillStyle='#f2ead0';g.fillRect(-2,-9,4,18); // tsuba
+    g.restore();
+  }else if(f==='sagrada'){ // Excalibur: dorada brillante con aura de luz
+    const br=g.createLinearGradient(0,-8,L,8);br.addColorStop(0,'#fff7d0');br.addColorStop(.5,a.c);br.addColorStop(1,'#ffdf70');
+    g.globalAlpha*=.5;g.fillStyle='#ffe98a';g.fillRect(2,-12,L+2,24);g.globalAlpha/= .5; // aura
+    g.fillStyle=br;g.strokeStyle='#b8860b';g.lineWidth=2;g.beginPath();g.moveTo(6,-7);g.lineTo(L-14,-7);g.lineTo(L,0);g.lineTo(L-14,7);g.lineTo(6,7);g.closePath();g.fill();g.stroke();
+    g.strokeStyle='#fffbe6';g.lineWidth=2;g.beginPath();g.moveTo(10,0);g.lineTo(L-16,0);g.stroke(); // brillo central
+    g.fillStyle='#ffe27a';g.fillRect(0,-12,7,24);g.strokeStyle='#b8860b';g.strokeRect(0,-12,7,24); // guarda dorada
+    g.fillStyle='#e8536e';g.fillRect(-20,-4,21,8);g.fillStyle='#ffd94a';g.beginPath();g.arc(-20,0,5,0,7);g.fill(); // puño rojo + pomo
+  }
+  else{poli([[6,-3],[L-8,-3],[L,0],[L-8,3],[6,3]]);g.fillStyle=a.e;g.fillRect(3,-7,4,14);g.fillStyle='#4a2c22';g.fillRect(-9,-2,12,4);}
   g.restore();
 }
 
@@ -155,14 +185,17 @@ function menu(abrir){
   ARMAS.forEach((a,i)=>{
     const si=save.abiertas.includes(i),s=stats(i),d=document.createElement('div');
     d.className='card'+(save.arma===i?' on':'');
-    d.innerHTML=si?`<b>${a.n}</b> · Nv ${nivelArma(i)}<br><canvas width="120" height="30"></canvas><br>${a.t}<br>Daño ${s.d} · Vel ${s.v} · Alcance ${s.r}<br>Especial: ${a.esp}<br>`:`<b>???</b><br>Derrota a ${ZONAS[PREM.findIndex(a=>a.includes(i))].jf}.`;
-    if(si){
+    d.innerHTML=si?`<b>${a.n}</b> · Nv ${nivelArma(i)}<br><canvas width="120" height="30"></canvas><br>${a.t}<br>Daño ${s.d} · Vel ${s.v} · Alcance ${s.r}<br>Especial: ${a.esp}<br>`:`<b>${a.n}</b><br><canvas width="120" height="30"></canvas><br>${a.t}<br>Daño ${a.d} · Vel ${a.v} · Alcance ${a.r}<br>Especial: ${a.esp}<br>Se desbloquea con <b style="color:#ffd166">${a.costo} monedas</b>.<br>`;
+    if(true){
       espada(d.querySelector('canvas').getContext('2d'),i,14,15,0,Math.min(96,a.r));
       const boton=(txt,off,fn)=>{const b=document.createElement('button');b.textContent=txt;b.disabled=off;b.onclick=()=>{fn();guardar();menu(true);};d.append(b);};
-      boton('Equipar',save.arma===i,()=>save.arma=i);
-      for(const [k,nom] of [['ud','Daño'],['uv','Vel.']]){
-        const n=save[k][i]||0,costo=30*(n+1);
-        boton(n>=5?`${nom} máx.`:`+${nom} (${costo})`,n>=5||save.monedas<costo,()=>{save.monedas-=costo;save[k][i]=n+1;});
+      if(!si)boton(`Comprar (${a.costo})`,save.monedas<a.costo,()=>{if(comprar(i)){sfx(900,.25,'triangle',1700,.08);menu(true);}});
+      else{
+        boton('Equipar',save.arma===i,()=>save.arma=i);
+        for(const [k,nom] of [['ud','Daño'],['uv','Vel.']]){
+          const n=save[k][i]||0,costo=30*(n+1);
+          boton(n>=5?`${nom} máx.`:`+${nom} (${costo})`,n>=5||save.monedas<costo,()=>{save.monedas-=costo;save[k][i]=n+1;});
+        }
       }
     }
     $('list').append(d);
@@ -173,7 +206,7 @@ $('close').onclick=()=>{menu(false);if(eleg)jugar();};
 $('rev').onclick=()=>{P.rev=1;state='ad';adT=3;};
 
 /* ===== 6. ZONAS, ENEMIGOS Y EFECTOS ===== */
-let state='title',P,foes,shots,loot,parts,texts,plats,cam,shake,stop,boss,score,level,t=0,premio='',ganado='',fin=0,eleg=0,adT=0;
+let state='title',P,foes,shots,loot,parts,texts,plats,cam,shake,stop,boss,score,level,t=0,premio='',ganado='',fin=0,eleg=0,adT=0,rayo=0,rayoX=0;
 function crearEnemigo(x,tipo){
   const z=save.zona,jefe=tipo==='jefe',ala=tipo===1,sal=tipo===2;
   const hp=jefe?160+z*90:(ala?8:12)+z*5;
@@ -181,8 +214,8 @@ function crearEnemigo(x,tipo){
     sal,tipo,fase:0,fm:1,c:jefe?ZONAS[z].jc:ZONAS[z].c[tipo],flash:0,hielo:0,quema:0,kb:0,f:rnd(0,6),salto:2};
 }
 function reset(){
-  P={x:80,y:SUELO,vx:0,vy:0,face:1,ground:true,jumps:0,hp:6,en:50,rev:0,inv:0,slide:0,cd:0,atk:0,dur:1,paso:0,cadena:0,buf:0,esp:0,roba:false,abajo:false,hit:new Set(),anim:0};
-  plats=[];foes=[];shots=[];loot=[];parts=[];texts=[];boss=null;cam=shake=stop=score=0;level=1;
+  P={x:80,y:SUELO,vx:0,vy:0,face:1,ground:true,jumps:0,hp:6,en:50,rev:0,inv:0,slide:0,cd:0,atk:0,dur:1,paso:0,cadena:0,buf:0,esp:0,roba:false,abajo:false,hit:new Set(),anim:0,giro:0};
+  plats=[];foes=[];shots=[];loot=[];parts=[];texts=[];boss=null;cam=shake=stop=score=0;level=0;rayo=0;
   for(let x=300;x<1900;x+=260){
     plats.push({x,y:rnd(280,315),w:130});
     foes.push(crearEnemigo(x+rnd(80,200),Math.floor(rnd(0,3))));
@@ -208,7 +241,7 @@ function dano(e,d,emp,fuerte){
   for(let k=0;k<(e.jefe?30:3);k++)loot.push({x:e.x,y:e.y-e.r,vx:rnd(-150,150),vy:rnd(-400,-150),gem:Math.random()<.07,age:0});
   if(e.jefe){
     const z0=save.zona;ganado=ZONAS[z0].jf+' vencido';
-    premio=(PREM[z0]||[]).filter(i=>!save.abiertas.includes(i)).map(i=>{save.abiertas.push(i);return ARMAS[i].n;}).join(', ');
+    premio=''; // las espadas ahora se compran con monedas en el menú Armas (tecla I)
     fin=z0>=3;save.zona=Math.min(3,z0+1);loot.forEach(c=>save.monedas+=c.gem?5:1);loot=[];state='win';
   }
   guardar();
@@ -220,14 +253,32 @@ function especial(){
   P.esp=1.5;sfx(700,.4,'sawtooth',80,.09);say(x,y-55,a.esp,a.e,16);
   const onda=(d,h,vy)=>zona({x,y:y+vy,w:24,h,vx:f*560,life:1,d,color:a.c});
   if(i===0)onda(s.d*2,30,0);
-  if(i===1){zona({x,y,w:900,h:36,d:s.d*3,color:a.e,fuerte:true});shake=18;}
-  if(i===2)onda(s.d*4,70,0);
-  if(i===3)for(let k=1;k<6;k++)zona({x:x+f*k*55,y:SUELO-30,w:40,h:60,d:s.d,life:2,cada:.4,color:a.c});
-  if(i===4){burst(x,y,a.c,60);foes.forEach(e=>{if(Math.abs(e.x-x)<280){e.hielo=e.jefe?1.2:3;dano(e,s.d*2,0,true);}});}
-  if(i===5){P.slide=.4;P.inv=.6;zona({x,y,w:80,h:60,d:s.d*3,life:.4,sigue:true,color:a.c});}
-  if(i===6){P.roba=true;burst(x,y,a.c,30);}
-  if(i===7)zona({x,y,w:200,h:110,d:Math.ceil(s.d*.6),life:1.3,cada:.08,sigue:true,color:a.e});
-  if(i===8){zona({x:x+f*450,y,w:900,h:50,d:s.d*3,color:a.c,fuerte:true});P.hp=Math.min(6,P.hp+1);}
+  if(i===1){ // Dragon Slayer — Golpe Devastador: tajo lento x3 con screen shake fuerte
+    P.atk=P.dur=1.1;P.buf=0;P.hit.clear();P.giro=-1; // animación de tajo lento (ver dibujarJugadora)
+    zona({x:x+f*260,y,w:900,h:60,d:s.d*3,life:.55,color:a.e,fuerte:true});
+    shake=26;stop=.16;burst(x+f*120,y,'#ff3b30',30);sfx(70,.6,'sawtooth',30,.14);
+  }
+  if(i===2){ // Zangetsu — Getsuga Tensho: onda de energía negra que cruza la pantalla
+    zona({x:x+f*70,y,w:120,h:80,vx:f*620,life:2.2,d:s.d*4,color:'#15151d',fuerte:true});
+    zona({x:x+f*70,y,w:80,h:50,vx:f*680,life:2.2,d:Math.ceil(s.d*2),color:'#c9b8ff'});
+    burst(x+f*40,y,'#15151d',26);burst(x+f*40,y,'#c9b8ff',10);shake=10;
+    for(let k=0;k<14;k++)parts.push({x:x+f*(30+k*46),y:y+rnd(-30,30),vx:-f*rnd(180,420),vy:rnd(-60,60),life:rnd(.3,.7),s:rnd(3,7),color:k%3?'#15151d':'#c9b8ff'});
+    sfx(180,.5,'sawtooth',40,.1);
+  }
+  if(i===3){ // Nichirin Roja — Danza del Dios del Fuego: giro 360° con estela ígnea
+    P.inv=.7;P.giro=1;P.vy=Math.min(P.vy,-160);
+    zona({x,y,w:250,h:250,life:.85,d:Math.ceil(s.d*.7),cada:.13,color:'#ff8c2b',sigue:true});
+    for(let k=0;k<46;k++){const ang=rnd(0,6.3);parts.push({x:x+Math.cos(ang)*rnd(10,90),y:y+Math.sin(ang)*rnd(10,90),vx:Math.cos(ang)*rnd(60,260),vy:Math.sin(ang)*rnd(60,260)-120,life:rnd(.3,.8),s:rnd(3,8),color:['#ff8c2b','#ffd166','#ff3b30'][k%3]});}
+    shake=12;sfx(500,.5,'triangle',120,.1);
+  }
+  if(i===4){ // Excalibur — "Excalibur!": rayo vertical de luz dorada que limpia enemigos en pantalla
+    rayo=.8;rayoX=P.x;
+    zona({x:P.x,y:H/2,w:170,h:H+300,life:.5,d:s.d*3,color:'#ffd94a',fuerte:true});
+    zona({x:P.x,y:H/2,w:360,h:H+300,life:.5,d:Math.ceil(s.d*1.5),cada:.25,color:'#fff6c9'});
+    burst(P.x,P.y-30,'#fff6c9',60);shake=20;stop=.12;
+    for(let k=0;k<26;k++)parts.push({x:P.x+rnd(-120,120),y:rnd(-40,0),vx:rnd(-30,30),vy:rnd(500,900),life:rnd(.3,.6),s:rnd(3,8),color:k%2?'#fff6c9':'#ffd94a'});
+    sfx(1200,.7,'sine',300,.12);
+  }
 }
 function golpear(e){
   if(P.hit.has(e))return;
@@ -261,6 +312,12 @@ function update(dt){
   }
   if(pressed.has('special')&&P.esp<=0&&P.en>=50){P.en-=50;especial();}
   else if(pressed.has('special')&&P.en<50)say(P.x,P.y-95,'Sin energía','#8fa3ff',14);
+  rayo=Math.max(0,rayo-dt); // destello del rayo de Excalibur
+  if(P.giro>0){ // giro 360° de la Danza del Dios del Fuego (estela ígnea)
+    P.giro+=dt*7;
+    for(let k=0;k<3;k++){const ang=P.giro*2*Math.PI+k*2.1;parts.push({x:P.x+Math.cos(ang)*52,y:P.y-32+Math.sin(ang)*52,vx:Math.cos(ang)*90,vy:Math.sin(ang)*90-90,life:rnd(.25,.5),s:rnd(3,7),color:['#ff8c2b','#ffd166','#ff3b30'][k]});}
+    if(P.giro>=1)P.giro=0;
+  }else if(P.giro<0&&P.atk<=0)P.giro=0;
   const antes=P.y;P.vy=Math.min(700,P.vy+1300*dt);
   P.x=Math.max(20,Math.min(LARGO-20,P.x+P.vx*dt));P.y+=P.vy*dt;P.ground=false;
   if(P.vy>=0){
@@ -324,9 +381,18 @@ function dibujarJugadora(){
   const a=ARMAS[save.arma],largo=a.r*.75;
   ctx.save();ctx.translate(Math.round(P.x),Math.round(P.y));ctx.scale(P.face,1);
   ctx.drawImage(cache['s'+skin]||(cache['s'+skin]=recolor(SKINS[skin])),fr*CW,row*CH,CW,CH,-CW/2,-CH,CW,CH);
+  if(P.giro>0){ // estela de giro 360° (Danza del Dios del Fuego)
+    ctx.globalAlpha=.5;ctx.strokeStyle='#ff8c2b';ctx.lineWidth=7;
+    ctx.beginPath();ctx.arc(0,-32,46,P.giro*6.3-4.6,P.giro*6.3);ctx.stroke();
+    ctx.strokeStyle='#ffd166';ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(0,-32,54,P.giro*6.3-3.4,P.giro*6.3);ctx.stroke();ctx.globalAlpha=1;
+  }
+  if(save.arma===4&&P.atk<=0&&P.giro<=0){ // aura dorada permanente de Excalibur
+    ctx.globalAlpha=.18+Math.sin(t*6)*.07;circ(0,-34,34,48,'#ffd94a');ctx.globalAlpha=1;
+  }
   if(P.atk>0){
     const k=Math.min(1,(1-P.atk/P.dur)*1.7);
-    const [ini,fin]=P.abajo?[.2,2.9]:P.paso===1?[1.3,-1.3]:[-1.9,1.2];
+    const [ini,fin]=P.giro<0?[-2.6,3.4]:P.abajo?[.2,2.9]:P.paso===1?[1.3,-1.3]:[-1.9,1.2]; // -1 = tajo lento devastador
     const ang=ini+(fin-ini)*k;
     ctx.globalAlpha=.55*Math.min(1,P.atk/P.dur*2);ctx.fillStyle=a.c;
     ctx.beginPath();ctx.arc(0,-34,a.r,ini,ang,fin<ini);ctx.arc(-8,-34,a.r*.6,ang,ini,fin>ini);ctx.fill();
@@ -352,6 +418,12 @@ function render(){
   }
   dibujarJugadora();
   for(const o of shots){ctx.globalAlpha=.6;circ(o.x,o.y,o.w/2,o.h/2*rnd(.8,1),o.color);ctx.globalAlpha=1;}
+  if(rayo>0){ // rayo vertical de luz dorada de Excalibur
+    const k=Math.min(1,rayo/.8);
+    ctx.globalAlpha=.75*k;box(rayoX-34*k,-20,68*k,H+40,'#fff6c9');
+    ctx.globalAlpha=.35*k;box(rayoX-95*k,-20,190*k,H+40,'#ffd94a');
+    ctx.globalAlpha=1;
+  }
   for(const p of parts)box(p.x,p.y,p.s,p.s,p.color);
   for(const x of texts)label(x.s,x.x,x.y,x.size,x.color);
   ctx.restore();
@@ -365,6 +437,7 @@ function render(){
   box(34,28,120,7,'#000a');box(34,28,120*P.en/100,7,P.en>=50?'#5ad1ff':'#3a6ea8');
   label(`● ${save.monedas}`,12,56,14,'#ffd166','left');
   label(`${ARMAS[save.arma].n} Nv${nivelArma(save.arma)}`,12,76,13,'#e6ecff','left');
+  label('⚔ '+ARMAS[save.arma].n,W-12,28,15,ARMAS[save.arma].e,'right'); // espada equipada
   label(ZONAS[save.zona].n,W/2,22,15,'#e6ecff');
   box(520,14,160,5,'#000a');box(520+(P.x/LARGO)*160-2,11,5,11,'#7dffb0');foes.forEach(e=>{if(e.jefe)box(520+(e.x/LARGO)*160-3,11,6,11,'#ff4d6d');});
   if(boss&&!boss.dead){box(200,36,400,9,'#000c');box(200,36,400*Math.max(0,boss.hp)/boss.max,9,ZONAS[save.zona].jc);label(ZONAS[save.zona].jf,400,58,13);}
