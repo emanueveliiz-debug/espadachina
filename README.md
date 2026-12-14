@@ -1,89 +1,144 @@
-# Espadachina: Las Hondonadas 🗡️
+# ⚔️ Espadachina: Las Hondonadas
 
-Juego 2D estilo *Hollow Knight* hecho en HTML5 Canvas + JavaScript, con un sistema de **espadas de anime** desbloqueables, ataques especiales, partículas y screen shake.
+> *Un juego de acción 2D estilo Hollow Knight con espadas legendarias de anime.*
 
-Todo el juego vive en un único archivo `index.html` — sin dependencias ni build: ábrelo en el navegador y listo.
+[![Play Now](https://img.shields.io/badge/▶_JUGAR_ONLINE-ff6b6b?style=for-the-badge)](https://emanueveliiz-debug.github.io/espadachina/)
+[![Platform](https://img.shields.io/badge/Platform-Web%20%7C%20Mobile-blue?style=for-the-badge)](#)
+[![Engine](https://img.shields.io/badge/Engine-HTML5%20Canvas-yellow?style=for-the-badge)](#)
+[![Status](https://img.shields.io/badge/Status-In_Development-green?style=for-the-badge)](#)
+
+---
+
+## 🎮 Jugar ahora (gratis, sin instalar nada)
+
+👉 **[https://emanueveliiz-debug.github.io/espadachina/](https://emanueveliiz-debug.github.io/espadachina/)**
+
+Funciona en **PC, celular y tablet**. Solo abre el link y juega.
+
+---
+
+## 📖 Sobre el juego
+
+Eres una espadachina atrapada en un mundo de hondonadas infinitas. 
+Slimes, gólems y demonios te persiguen. Tu única defensa: **espadas 
+legendarias de anime** que desbloqueas al vencer jefes.
+
+**Inspirado en:** Hollow Knight · Dead Cells · Vampire Survivors
+
+---
+
+## ⚔️ Espadas Legendarias (roadmap)
+
+| # | Espada | Anime | Especial |
+|---|--------|-------|----------|
+| 1 | 🗡️ Dragon Slayer | Berserk | Golpe Devastador |
+| 2 | ⚫ Zangetsu | Bleach | Getsuga Tenshō |
+| 3 | 🔥 Nichirin Roja | Demon Slayer | Danza del Dios del Fuego |
+| 4 | ✨ Excalibur | Fate | Rayo de luz |
+| 5 | 🖤 Elucidator | SAO | Starburst Stream |
+| 6 | 💨 Tessaiga | Inuyasha | Wind Scar |
+| 7 | 👿 Enma | One Piece | Roba Vida |
+| 8 | 🍃 Mugen | One Piece | Santoryu |
+
+---
+
+## 🗺️ Zonas del viaje (roadmap)
+
+- 🌲 **Bosque de las Sombras** — Slimes y lobos
+- 🕳️ **Cavernas Olvidadas** — Murciélagos y gólems
+- 🏰 **Castillo Maldito** — Esqueletos y magos
+- 🔥 **Infierno Carmesí** — Demonios y el jefe final
+
+---
+
+## 🎯 Características
+
+- ✅ Combate con combos de 3 golpes
+- ✅ Slide con invencibilidad temporal (i-frames)
+- ✅ Ataque especial por arma (tecla K)
+- ✅ Screen shake + hit-stop + partículas
+- ✅ Sistema de oleadas con dificultad progresiva
+- ✅ Monedas y gemas coleccionables
+- ✅ Tienda de mejoras entre partidas
+- ✅ Skins desbloqueables
+- ✅ Controles táctiles optimizados para móvil
+- ✅ Guardado automático en localStorage
+- ✅ 60 FPS en Canvas 2D puro (sin librerías)
 
 ---
 
 ## 🎮 Controles
 
+### PC
 | Tecla | Acción |
 |-------|--------|
-| `←` / `→` o `A` / `D` | Moverse |
-| `↑`, `W` o `Espacio` | Saltar (doble salto) |
-| `↓` o `S` | Slide (deslizamiento) |
-| `J` | Ataque normal con la espada |
-| `K` | **Ataque especial** (consume energía) |
-| `I` | Abrir el menú de **Armas** (seleccionar/desbloquear espadas) |
+| `A` / `D` o `←` `→` | Mover |
+| `Espacio` | Saltar |
+| `Shift` | Slide / Dash |
+| `J` | Ataque básico |
+| `K` | Ataque especial |
+| `I` | Inventario de armas |
 | `P` | Pausa |
 
-📱 **Controles táctiles:** joystick y botones en pantalla para móvil (mover, saltar, atacar, especial).
+### Móvil
+Botones en pantalla (joystick virtual + 5 botones de acción).
 
 ---
 
-## ⚔️ Sistema de Espadas de Anime
+## 🛠️ Stack técnico
 
-4 espadas seleccionables desde el menú de Armas (tecla `I`). Cada una cambia el **dibujo de la espada** en el personaje (formas geométricas en Canvas), sus **estadísticas** y su **ataque especial** (tecla `K`).
+- **HTML5 Canvas 2D** (sin librerías externas)
+- **JavaScript vanilla** (ES6+)
+- **Web Audio API** (sonidos procedurales)
+- **localStorage** (persistencia de progreso)
+- **GitHub Pages** (hosting)
+- **Qwen Coder** (desarrollo asistido por IA) 🤖
 
-### 1. Dragon Slayer *(Berserk)* — GRATIS al inicio
-- 🩸 Espada gris gigante rectangular con bordes rojos
-- **Daño:** 10 · **Velocidad:** lenta · **Alcance:** grande
-- **Especial — "Golpe Devastador":** tajo lento que hace **3x daño** con screen shake fuerte
-
-### 2. Zangetsu *(Bleach)* — 100 monedas
-- ⬛ Espada negra rectangular con empuñadura blanca
-- **Daño:** 5 · **Velocidad:** rápida · **Alcance:** medio
-- **Especial — "Getsuga Tensho":** onda de energía negra que viaja horizontal por la pantalla
-
-### 3. Nichirin Roja *(Demon Slayer)* — 200 monedas
-- 🔥 Katana curva roja con filo blanco
-- **Daño:** 6 · **Velocidad:** muy rápida · **Alcance:** medio
-- **Especial — "Danza del Dios del Fuego":** giro 360° con estela de partículas de fuego
-
-### 4. Excalibur *(Fate)* — 300 monedas
-- ✨ Espada dorada brillante con aura
-- **Daño:** 8 · **Velocidad:** media · **Alcance:** grande
-- **Especial — "Excalibur!":** rayo de luz dorada vertical que limpia enemigos en pantalla
+> Este proyecto demuestra que **no necesitas saber programar** para crear un juego profesional. 
+> La IA hace el trabajo pesado; el humano diseña la experiencia.
 
 ---
 
-## ⚙️ Mecánicas
+## 📸 Capturas
 
-- **Slimes:** enemigos con IA básica que patrullan y dañan al contacto; derrotarlos carga la barra de energía del especial.
-- **Monedas:** recolectables en el nivel; sirven para **desbloquear espadas** en el menú de Armas.
-- **Slide:** deslizamiento bajo para esquivar y pasar por huecos.
-- **Salto doble:** mayor movilidad en plataformas.
-- **Inventario / HUD:** muestra vida, monedas, espada actual y barra de energía.
-- **Skins:** personalización del personaje.
-- **Revivir:** al morir puedes volver a intentarlo.
-
-### Barra de energía
-El ataque especial (`K`) consume la barra de energía, que **se recarga golpeando enemigos**. Cada especial incluye **partículas** y **screen shake** propios.
+_(Pronto: screenshots del juego en acción)_
 
 ---
 
-## 🚀 Cómo jugar
+## 🚀 Roadmap
 
-```bash
-# Clonar y abrir
-git clone <repo-url>
-cd espadachina
-# Abre index.html en tu navegador (doble clic o:)
-python3 -m http.server 8000   # opcional: sirve el juego en http://localhost:8000
-```
-
----
-
-## 🧱 Stack técnico
-
-- **HTML5 Canvas** — renderizado del mundo, personaje, espadas, partículas
-- **JavaScript vanilla** — bucle de juego, física, IA de slimes, colisiones
-- **localStorage** — guardado de progreso (monedas, espadas desbloqueadas, skin)
-- Sin librerías externas ni pasos de compilación
+- [x] MVP con espadachina animada
+- [x] Sistema de slimes y oleadas
+- [x] Monedas y puntuación
+- [x] Game feel (shake, partículas, hit-stop)
+- [x] Deploy en GitHub Pages
+- [ ] Sistema de 8 espadas de anime
+- [ ] 4 zonas con jefes
+- [ ] Tienda de mejoras
+- [ ] Power-ups
+- [ ] Tráiler en video
+- [ ] Publicación en CrazyGames / itch.io
 
 ---
 
-## 📄 Licencia
+## 🤝 Colabora
 
-Proyecto personal / educativo.
+¿Quieres proponer una espada de anime para el juego? 
+Abre un **Issue** en este repo o escríbeme. 🎌
+
+---
+
+## 📬 Contacto
+
+**Dev:** emanueveliiz-debug  
+**Jugar:** https://emanueveliiz-debug.github.io/espadachina/
+
+---
+
+<div align="center">
+
+**⚔️ Forged with HTML5 Canvas + Qwen AI ⚔️**
+
+*Si te gusta, dale ⭐ al repo*
+
+</div>
