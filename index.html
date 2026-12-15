@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>UMBRAL · Etapa 2 — Animaciones</title>
+<title>UMBRAL · Etapa 2 — Animaciones fieles</title>
 <style>
   :root{
     --bg0:#0a0d18; --bg1:#0f1526; --bg2:#131c33; --line:#2c3a52;
@@ -84,7 +84,7 @@
     <span><kbd>R</kbd> REINICIAR</span>
     <span><kbd>ESC</kbd> PAUSA</span>
     <span><kbd>M</kbd> SONIDO</span>
-    <span class="meta">SPRITES 32×32 NATIVOS · ESCALADO ENTERO · PASO FIJO 60 FPS · SIN LIBRERÍAS</span>
+    <span class="meta">FRAMES 52×40 NATIVOS 1:1 · ESCALADO ENTERO · 60 FPS FIJOS · SIN LIBRERÍAS</span>
   </footer>
 </div>
 
@@ -92,44 +92,45 @@
 (() => {
 'use strict';
 /* ================================================================
-   UMBRAL — Etapa 2
-   Módulos: CONFIG · UTILS · AUDIO · INPUT · FUENTE · SPRITES/ANIM ·
-   PARTÍCULAS · NIVEL · FÍSICA/JUGADOR · CÁMARA · GAME · RENDER · UI
-   Nuevo: personaje de las láminas (F/M), máquina de estados de
-   animación (idle, walk, run, jump, fall, land, landHeavy, roll,
-   wall, attack×3, hurt, death), ataque por fases con combo, rodar,
-   wall slide + wall jump. Combate con enemigos llega en Etapa 3.
+   UMBRAL — Etapa 2 (sprites fieles a las láminas de referencia)
+   El personaje se dibuja por piezas-plantilla que replican el diseño:
+   pelo negro, bufanda roja larga, top menta con tirantes, falda morada
+   (F) / pantalón (M), botas granate y espada blanca de hoja larga.
+   Cada pose de la lámina tiene su propio frame compuesto a resolución
+   nativa 52×40 y horneado a canvas: el juego lo dibuja 1:1, sin perder
+   resolución. Masculino = mismas poses con cabeza y pantalón propios.
    ================================================================ */
 
 /* ============================ CONFIG ============================ */
-const VW = 320, VH = 180, T = 8, STEP = 1 / 60;
-const PH = {
+const VW=320, VH=180, T=8, STEP=1/60;
+const FW=52, FH=40, FX=26, FY=36; // frame nativo y ancla de pies
+const PH={
   runMax:1.65, accG:0.26, accA:0.17, friG:0.34, friA:0.012,
   gUp:0.22, gDown:0.30, gApex:0.11, apexBand:0.55,
   jumpV:-4.3, jumpCut:0.45, term:4.4, coyote:6, buffer:6,
   wallSlide:0.7, wallJumpX:2.5, wallJumpY:-4.15,
   rollT:20, rollCd:26, rollSpeed:2.7
 };
-const PAL = {
+const PAL={
   bg0:'#0a0d18', bg1:'#0f1526', bg2:'#131c33', far:'#1a2440', mid:'#223252',
   stone:'#3d4f6b', stoneL:'#5a708f', stoneD:'#2c3a52', seam:'#1c2740',
   moss:'#45c795', mossD:'#2b7a63', teal:'#4de8c8', amber:'#ffb347', ember:'#ff7847',
   danger:'#e84a5f', bone:'#d8dce8', white:'#f2f4fa', skin:'#e8b090', outline:'#101018'
 };
-// Paleta del personaje tomada de las láminas de referencia.
-const CP = {
+// Paleta exacta del personaje de las láminas.
+const CP={
   H:'#181820', h:'#303040', S:'#e8b090', s:'#c98a6a', K:'#101018',
   R:'#d43a3a', r:'#a02828', Q:'#f06050',
-  T:'#7fd4c0', t:'#4fa898', U:'#b8ece0',
+  T:'#7fd4c0', t:'#4fa898', U:'#e8f4f0',
   P:'#6a3a8a', p:'#4a2868', L:'#8a5aaa',
-  B:'#7a3050', b:'#5a2038', G:'#e8c060',
-  W:'#eef4fa', w:'#b8c8d8', g:'#5a3a2a'
+  B:'#a03a4a', b:'#6a2438', G:'#e8c060',
+  W:'#f0f6fc', w:'#b8c8d8', g:'#5a3a2a'
 };
 
 /* ============================ UTILS ============================ */
-const clamp = (v,a,b) => v<a?a:(v>b?b:v);
-const pad2 = n => (n<10?'0':'')+n;
-const overlap = (ax,ay,aw,ah,bx,by,bw,bh) => ax<bx+bw && ax+aw>bx && ay<by+bh && ay+ah>by;
+const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+const pad2=n=>(n<10?'0':'')+n;
+const overlap=(ax,ay,aw,ah,bx,by,bw,bh)=>ax<bx+bw&&ax+aw>bx&&ay<by+bh&&ay+ah>by;
 function hash(n){ n=Math.imul(n^(n>>>15),2246822519); n=Math.imul(n^(n>>>13),3266489917); return (n^(n>>>16))>>>0; }
 function rgb(hex){ const n=parseInt(hex.slice(1),16); return [(n>>16)&255,(n>>8)&255,n&255]; }
 function mkCanvas(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=h; const x=c.getContext('2d'); x.imageSmoothingEnabled=false; return c; }
@@ -249,130 +250,133 @@ function drawText(s,x,y,color,scale,align){
 }
 function textS(s,x,y,color,scale,align){ scale=scale||1; drawText(s,x,y+scale,'#0a0d18',scale,align); drawText(s,x,y,color,scale,align); }
 
-/* ============================ SPRITES / ANIM ============================ */
-/* Piezas como matrices de caracteres (requisito técnico). Cada frame de
-   animación se COMPONE con estas piezas a resolución nativa 32×32 y se
-   hornea a un canvas: el juego nunca reescala ni interpola los píxeles.
-   Rasgos femeninos: cabello bob con mechón, falda púrpura.
-   Rasgos masculinos: cabello corto, ceja marcada, pantalón púrpura. */
-const HEAD_F=['.HHHHH..','HHHHHHH.','HhHHHHH.','HSSSSh..','HSSKS...','.SSSS...','..sS....','..SS....'];
-const HEAD_M=['.HHHH...','HHHHHH..','HhHHHH..','.SSSSS..','.SSKS...','.SSSSS..','..sS....','..SS....'];
-const TORSO=['.RRTTTT...','RRTTTTTT..','UTTTTTTTT.','UTtTTTTtT.','.TKKKKT...','.TGGTTT...','.tTTTTt...'];
-const SKIRT_F=['.PPPPPP...','PPPPPPPP..','PLPPPPPp..','PpPPpPPp..','.p.pp.p...'];
-const HIPS_M=['.KKKKKK...','.PPPPPP...','.PPPPPPp..','.PP..PP...'];
+/* ============================ SPRITES (fieles a la lámina) ============================ */
+/* Piezas-plantilla del diseño de referencia. Cada pose de la lámina se
+   compone con estas piezas y se hornea a 52×40 nativos. */
+const HEAD_F=[
+'.HHHHHH...','HHHHHHHH..','HhHHHHHH..','HHSSSSSh..','HHSSKSS...',
+'.HSSSSS...','..SSSS....','...sS.....','...SS.....','..........'];
+const HEAD_M=[
+'..HHHHH...','.HHHHHHH..','.HhHHHHH..','..SSSSSS..','..SKSSSS..',
+'..SSSSSS..','...SSS....','...sS.....','...SS.....','..........'];
+const TORSO=[
+'..RRRRTTT...','.RRRRTTTTT..','.UTTTTTTTT..','.UTWTTWTU...',
+'.TTTTTTTT...','.tTTTTTTt...','.KKKKKKKK...','.KGGKKKKK...','.tTTTTTTt...'];
+const SKIRT_F=[
+'..PPPPPPPP....','.PPPPPPPPPP...','PLPPPPPPPPp...','PPpPPPPpPPp...',
+'Pp.PPpP.PpP...','.p..p..p..p...'];
+const PANTS_M=[
+'.PPPPPPPP...','.PPPPPPPPp..','.PPP..PPP...','.pPP..PPp...','.pp....pp...'];
 const LEGS={
-  str:['PP..','PP..','pP..','PP..','BB..','BB..','BBB.','....'],
-  bend:['PP...','.PP..','.pP..','.BB..','.BB..','BBB..','.....'],
-  lift:['PPP..','..PP.','..pP.','..BB.','.BBB.','.....']
+  str:['.PP...','.PP...','.pP...','.PP...','.BB...','.BB...','.BB...','BBBB..','......'],
+  bend:['.PP...','..PP..','..pP..','..BB..','..BB..','.BBB..','BBBB..','......'],
+  lift:['.PPP..','...PP.','...pP.','...BB.','..BBB.','.BBBB.','......']
 };
 const ARMS={
-  down:['TT..','tT..','TT..','SS..','SS..','....'],
-  fwd:['TTSSS..','TTTSSS.','.tT....','.......'],
-  back:['.TT..','TTt..','SS...','Ss...','.....'],
-  up:['.SS.','.SS.','.TT.','.tT.','.TT.','....','....'],
-  wall:['..SS.','.TT..','TT...','tT...','.....']
+  down:['TT...','tT...','TT...','SS...','SS...','S....','.....'],
+  fwd:['TTSSSS...','TTTTSSSS.','.tTT.....','.........','.........'],
+  back:['..TT..','.TTt..','TTt...','SS....','Ss....','......'],
+  up:['..SS.','..SS.','..TT.','..tT.','..TT.','.TT..','.....','.....'],
+  wall:['...SS.','..TT..','.TT...','.tT...','TT....','......']
 };
 const SCARFS={
-  idle:['RR....','rR....','.RR...','.rR...','..R...','..r...'],
-  run:['RRRRR.....','rRRRRRR...','.rrRRRRR..','...rrr....'],
-  run2:['.RRRR.....','RRRRRRR...','rRRRRRRR..','..rr......'],
-  up:['..RR....','.RRQ....','RRrR....','Rr.RR...','...rR...','....RR..','....rR..','.....r..','........'],
-  wrap:['RRRR...','rRRRr..','.rr....']
+  idle:['RRR......','rRR......','.RRR.....','.rRR.....','..RR.....','..rR.....','...RR....','...r.....','.........'],
+  run:['RRRRRRR...........','rRRRRRRRRR........','.rrRRRRRRRRR......','...rrRRRRRRRR.....','.....rrRRRRR......','.......rrr........','..................'],
+  run2:['.RRRRRR...........','RRRRRRRRRR........','rRRRRRRRRRRR......','.rrRRRRRRRRR......','....rrRRRRRR......','......rrr.........','..................'],
+  up:['...RR.....','..RRQ.....','..RRR.....','.RRrR.....','.Rr.RR....','RR..RR....','R...rR....','....RR....','....rR....','.....RR...','.....rR...','......RR..','......r...','..........','..........','..........'],
+  wrap:['RRRRR.....','rRRRRRr...','.rrRRR....','...rr.....']
 };
 const SWORDS={
-  back:['..........G.','.........Gg.','........W...','.......W....','......W.....','.....W......','....W.......','...W........','..W.........','.w..........','w...........','............'],
-  down:['.G..','.g..','.W..','.W..','.W..','.W..','.W..','.W..','.w..','.w..','....','....'],
-  fwd:['...............','GgWWWWWWWWWWWW.','Gg.............','...............'],
-  up:['...........W','..........W.','.........W..','........W...','.......W....','......W.....','.....W......','....W.......','...W........','..G.........','.Gg.........','............'],
-  thrust:['..................','GgWWWWWWWWWWWWWWW.','Gg................','..................']
+  back:['..................G.','.................Gg.','................W...','...............W....','..............W.....','.............W......','............W.......','...........W........','..........W.........','.........W..........','........W...........','.......W............','......W.............','.....w..............','....w...............','....................'],
+  down:['.G..','.g..','.W..','.W..','.W..','.W..','.W..','.W..','.W..','.W..','.w..','.w..','....','....','....','....'],
+  fwd:['....................','GgWWWWWWWWWWWWWWWW..','Gg..................','....................'],
+  up:['...............W','..............W.','.............W..','............W...','...........W....','..........W.....','.........W......','........W.......','.......W........','......W.........','.....W..........','....W...........','...G............','..Gg............','................','................'],
+  thrust:['........................','GgWWWWWWWWWWWWWWWWWWWW..','Gg......................','........................']
 };
-// Tabla de animación: cada frame define piernas, cuerpo, brazo, bufanda y espada.
-// dy = squash/desplazamiento vertical del torso; dx = inclinación/peso adelante.
+/* Tabla de poses: cada entrada replica una pose de la lámina.
+   bl/fl = pierna atrás/adelante [pose,x,y]; dx/dy = peso y squash del
+   torso; a = brazo; sc = bufanda; sw = espada; front = espada en mano. */
 const ANIM={
-  idle:{ticks:[32,32],loop:true,frames:[{}, {dy:1}]},
+  idle:{ticks:[32,32],loop:true,frames:[{}, {dy:1,sc:['idle',14,15]}]},
   walk:{ticks:[8,8,8,8],loop:true,frames:[
-    {bl:['str',10,22],fl:['str',18,22]},
-    {bl:['bend',12,23],fl:['str',16,22],dy:-1},
-    {bl:['str',18,22],fl:['str',10,22]},
-    {bl:['str',16,22],fl:['bend',12,23],dy:-1}]},
+    {bl:['str',18,27],fl:['str',26,27]},
+    {bl:['bend',20,28],fl:['str',24,27],dy:-1},
+    {bl:['str',26,27],fl:['str',18,27]},
+    {bl:['str',24,27],fl:['bend',20,28],dy:-1}]},
   run:{ticks:[5,5,5,5],loop:true,frames:[
-    {bl:['str',8,22],fl:['lift',17,23],dx:1,sc:['run',4,12],a:['back',13,14]},
-    {bl:['bend',12,23],fl:['str',16,22],dx:1,dy:-1,sc:['run2',4,12],a:['down',15,14]},
-    {bl:['lift',9,23],fl:['str',20,22],dx:1,sc:['run',4,12],a:['back',13,14]},
-    {bl:['str',14,22],fl:['bend',16,23],dx:1,dy:-1,sc:['run2',4,12],a:['down',15,14]}]},
+    {bl:['str',14,27],fl:['lift',27,28],dx:2,sc:['run',2,15],a:['back',22,16]},
+    {bl:['bend',20,28],fl:['str',26,27],dx:2,dy:-1,sc:['run2',2,15],a:['down',24,16]},
+    {bl:['lift',15,28],fl:['str',30,27],dx:2,sc:['run',2,15],a:['back',22,16]},
+    {bl:['str',22,27],fl:['bend',26,28],dx:2,dy:-1,sc:['run2',2,15],a:['down',24,16]}]},
   jump:{ticks:[10],loop:true,frames:[
-    {bl:['lift',11,23],fl:['bend',17,24],dy:-1,sc:['up',6,8],a:['back',13,13]}]},
+    {bl:['lift',19,28],fl:['bend',26,29],dy:-1,sc:['idle',14,16],a:['back',22,15]}]},
   fall:{ticks:[8,8],loop:true,frames:[
-    {bl:['str',10,23],fl:['bend',18,23],sc:['up',6,6],a:['up',16,8]},
-    {bl:['str',10,23],fl:['bend',18,23],dy:1,sc:['up',6,7],a:['up',16,9]}]},
+    {bl:['str',18,28],fl:['bend',27,28],sc:['up',16,2],a:['up',25,10]},
+    {bl:['str',18,28],fl:['bend',27,28],dy:1,sc:['up',16,3],a:['up',25,11]}]},
   land:{ticks:[4,4],loop:false,frames:[
-    {dy:2,bl:['bend',11,24],fl:['bend',17,24],a:['down',15,16],sw:['down',18,16],front:true},
-    {dy:1,bl:['bend',11,23],fl:['bend',17,23],a:['down',15,15],sw:['down',18,15],front:true}]},
+    {dy:2,bl:['bend',19,29],fl:['bend',26,29],a:['down',24,18],sw:['down',27,18],front:true},
+    {dy:1,bl:['bend',19,28],fl:['bend',26,28],a:['down',24,17],sw:['down',27,17],front:true}]},
   landHeavy:{ticks:[5,5,5],loop:false,frames:[
-    {dy:3,bl:['bend',10,24],fl:['bend',18,24],a:['down',15,17],sw:['down',18,17],front:true},
-    {dy:2,bl:['bend',11,24],fl:['bend',17,24],a:['down',15,16],sw:['down',18,16],front:true},
-    {dy:1,bl:['bend',11,23],fl:['bend',17,23],a:['down',15,15],sw:['down',18,15],front:true}]},
+    {dy:3,bl:['bend',18,29],fl:['bend',27,29],a:['down',24,19],sw:['down',27,19],front:true},
+    {dy:2,bl:['bend',19,29],fl:['bend',26,29],a:['down',24,18],sw:['down',27,18],front:true},
+    {dy:1,bl:['bend',19,28],fl:['bend',26,28],a:['down',24,17],sw:['down',27,17],front:true}]},
   roll:{ticks:[5,5,5,5],loop:false,frames:[
-    {bl:['lift',12,24],fl:['lift',16,25],dy:7,dx:2,hd:[2,2],sc:['wrap',8,20],sw:['back',2,20],a:['down',15,21]},
-    {bl:['lift',12,24],fl:['lift',16,25],dy:8,dx:3,hd:[3,2],sc:['wrap',8,21],sw:['back',2,21],a:['down',15,22]},
-    {bl:['lift',12,24],fl:['lift',16,25],dy:7,dx:4,hd:[4,2],sc:['wrap',8,20],sw:['back',2,20],a:['down',15,21]},
-    {bl:['lift',12,24],fl:['lift',16,25],dy:6,dx:3,hd:[3,1],sc:['wrap',8,19],sw:['back',2,19],a:['down',15,20]}]},
+    {bl:['lift',20,29],fl:['lift',25,30],dy:7,dx:2,hd:[2,2],sc:['wrap',14,22],sw:['back',4,22],a:['down',24,23]},
+    {bl:['lift',20,29],fl:['lift',25,30],dy:8,dx:3,hd:[3,2],sc:['wrap',14,23],sw:['back',4,23],a:['down',24,24]},
+    {bl:['lift',20,29],fl:['lift',25,30],dy:7,dx:4,hd:[4,2],sc:['wrap',14,22],sw:['back',4,22],a:['down',24,23]},
+    {bl:['lift',20,29],fl:['lift',25,30],dy:6,dx:3,hd:[3,1],sc:['wrap',14,21],sw:['back',4,21],a:['down',24,22]}]},
   wall:{ticks:[10,10],loop:true,frames:[
-    {bl:['bend',13,23],fl:['lift',18,22],dx:1,a:['wall',18,10],sc:['idle',6,12]},
-    {bl:['bend',13,23],fl:['lift',18,22],dx:1,dy:1,a:['wall',18,11],sc:['idle',6,13]}]},
+    {bl:['bend',21,28],fl:['lift',27,27],dx:1,a:['wall',28,10],sc:['idle',14,14]},
+    {bl:['bend',21,28],fl:['lift',27,27],dx:1,dy:1,a:['wall',28,11],sc:['idle',14,15]}]},
   atk1:{ticks:[4,5,6],loop:false,frames:[
-    {dx:-1,a:['back',12,13],sw:['back',1,14]},
-    {dx:2,bl:['str',10,22],fl:['str',19,22],a:['fwd',16,14],sw:['fwd',18,14],front:true},
-    {dx:1,a:['down',15,15],sw:['down',18,16],front:true}]},
+    {dx:-1,a:['back',21,15],sw:['back',3,16]},
+    {dx:2,bl:['str',18,27],fl:['str',28,27],a:['fwd',25,16],sw:['fwd',28,16],front:true},
+    {dx:1,a:['down',24,17],sw:['down',27,18],front:true}]},
   atk2:{ticks:[3,5,6],loop:false,frames:[
-    {dx:-1,a:['down',15,15],sw:['down',17,16],front:true},
-    {dx:2,a:['up',16,8],sw:['up',16,4],front:true},
-    {dx:1,a:['down',15,15],sw:['down',18,16],front:true}]},
+    {dx:-1,a:['down',24,17],sw:['down',26,18],front:true},
+    {dx:2,a:['up',25,10],sw:['up',25,4],front:true},
+    {dx:1,a:['down',24,17],sw:['down',27,18],front:true}]},
   atk3:{ticks:[4,6,7],loop:false,frames:[
-    {dx:-2,a:['back',11,14],sw:['back',0,14]},
-    {dx:3,bl:['str',8,22],fl:['str',20,22],a:['fwd',16,14],sw:['thrust',16,14],front:true},
-    {dx:1,a:['down',15,15],sw:['down',18,16],front:true}]},
+    {dx:-2,a:['back',20,16],sw:['back',2,16]},
+    {dx:3,bl:['str',16,27],fl:['str',29,27],a:['fwd',25,16],sw:['thrust',28,16],front:true},
+    {dx:1,a:['down',24,17],sw:['down',27,18],front:true}]},
   hurt:{ticks:[4,4],loop:false,frames:[
-    {dx:-2,dy:1,a:['back',12,14],sc:['up',6,8]},
-    {dx:-1,dy:1,a:['down',15,15],sc:['idle',6,12]}]},
+    {dx:-2,dy:1,a:['back',21,16],sc:['up',16,4]},
+    {dx:-1,dy:1,a:['down',24,17],sc:['idle',14,14]}]},
   death:{ticks:[6,6,6,10],loop:false,frames:[
-    {dy:2,dx:-1,bl:['bend',11,24],fl:['bend',17,24],a:['back',12,15],sw:['down',19,17],front:true},
-    {dy:4,dx:-2,bl:['bend',10,24],fl:['lift',16,25],hd:[-1,1],a:['back',11,17],sw:['down',20,19],front:true},
-    {dy:6,dx:-3,bl:['lift',11,25],fl:['lift',16,25],hd:[-2,2],sc:['wrap',8,20],a:['down',13,19],sw:['down',21,21],front:true},
-    {dy:8,dx:-4,bl:['lift',11,25],fl:['lift',16,25],hd:[-3,3],sc:['wrap',8,21],a:['down',12,21],sw:['down',22,23],front:true}]}
+    {dy:2,dx:-1,bl:['bend',19,29],fl:['bend',26,29],a:['back',21,17],sw:['down',28,19],front:true},
+    {dy:4,dx:-2,bl:['bend',18,29],fl:['lift',25,30],hd:[-1,1],a:['back',20,19],sw:['down',29,21],front:true},
+    {dy:6,dx:-3,bl:['lift',19,30],fl:['lift',25,30],hd:[-2,2],sc:['wrap',14,22],a:['down',22,21],sw:['down',30,23],front:true},
+    {dy:8,dx:-4,bl:['lift',19,30],fl:['lift',25,30],hd:[-3,3],sc:['wrap',14,23],a:['down',21,23],sw:['down',31,25],front:true}]}
 };
-// Composición de un frame: piezas → canvas 32×32 con contorno automático.
-function composeFrame(spec, gender){
-  const c=mkCanvas(32,32), x=c.getContext('2d');
+function composeFrame(spec,gender){
+  const c=mkCanvas(FW,FH), x=c.getContext('2d');
   const dx=spec.dx||0, dy=spec.dy||0;
-  const bl=spec.bl||['str',12,22], fl=spec.fl||['str',16,22];
-  const a=spec.a||['down',15,14], sc=spec.sc||['idle',6,12];
-  const sw=spec.sw||['back',2,16], hd=spec.hd||[0,0];
+  const bl=spec.bl||['str',20,27], fl=spec.fl||['str',26,27];
+  const a=spec.a||['down',24,16], sc=spec.sc||['idle',14,14];
+  const sw=spec.sw||['back',4,18], hd=spec.hd||[0,0];
   const draw=(rows,ox,oy)=>bakeMatrix(rows,CP,ox,oy,x);
-  draw(SCARFS[sc[0]], sc[1]+dx, sc[2]+dy);                 // bufanda detrás
-  if(!spec.front) draw(SWORDS[sw[0]], sw[1]+dx, sw[2]+dy); // espada a la espalda
-  draw(LEGS[bl[0]], bl[1], bl[2]);
-  draw(LEGS[fl[0]], fl[1], fl[2]);
-  draw(gender==='F'?SKIRT_F:HIPS_M, 11+dx, 19+Math.floor(dy/2));
-  draw(TORSO, 11+dx, 13+dy);
-  draw(ARMS[a[0]], a[1]+dx, a[2]+dy);
-  draw(gender==='F'?HEAD_F:HEAD_M, 12+dx+hd[0], 5+dy+hd[1]);
-  if(spec.front) draw(SWORDS[sw[0]], sw[1]+dx, sw[2]+dy);  // espada en mano
-  // Contorno de 1px para separar el sprite del fondo.
-  const img=x.getImageData(0,0,32,32), d=img.data, out=[];
-  const at=(px,py)=>(py>=0&&py<32&&px>=0&&px<32)?d[(py*32+px)*4+3]:0;
-  for(let y=0;y<32;y++) for(let px=0;px<32;px++)
+  draw(SCARFS[sc[0]],sc[1]+dx,sc[2]+dy);
+  if(!spec.front) draw(SWORDS[sw[0]],sw[1]+dx,sw[2]+dy);
+  draw(LEGS[bl[0]],bl[1],bl[2]);
+  draw(LEGS[fl[0]],fl[1],fl[2]);
+  draw(gender==='F'?SKIRT_F:PANTS_M,19+dx,22+Math.floor(dy/2));
+  draw(TORSO,19+dx,14+dy);
+  if(gender==='M'){ x.fillStyle=CP.T; x.fillRect(18+dx,15+dy,1,3); x.fillRect(31+dx,15+dy,1,3); } // hombros más anchos
+  draw(ARMS[a[0]],a[1]+dx,a[2]+dy);
+  draw(gender==='F'?HEAD_F:HEAD_M,20+dx+hd[0],5+dy+hd[1]);
+  if(spec.front) draw(SWORDS[sw[0]],sw[1]+dx,sw[2]+dy);
+  const img=x.getImageData(0,0,FW,FH), d=img.data, out=[];
+  const at=(px,py)=>(py>=0&&py<FH&&px>=0&&px<FW)?d[(py*FW+px)*4+3]:0;
+  for(let y=0;y<FH;y++) for(let px=0;px<FW;px++)
     if(at(px,y)===0&&(at(px-1,y)>0||at(px+1,y)>0||at(px,y-1)>0||at(px,y+1)>0)) out.push([px,y]);
   const o=rgb(PAL.outline);
-  for(const [px,y] of out){ const i=(y*32+px)*4; d[i]=o[0]; d[i+1]=o[1]; d[i+2]=o[2]; d[i+3]=255; }
+  for(const [px,y] of out){ const i=(y*FW+px)*4; d[i]=o[0]; d[i+1]=o[1]; d[i+2]=o[2]; d[i+3]=255; }
   x.putImageData(img,0,0);
   return c;
 }
 const SPRITES={F:{},M:{}};
-function bakeSprites(){
-  for(const g of ['F','M']) for(const k of Object.keys(ANIM))
-    SPRITES[g][k]=ANIM[k].frames.map(f=>composeFrame(f,g));
-}
+function bakeSprites(){ for(const g of ['F','M']) for(const k of Object.keys(ANIM)) SPRITES[g][k]=ANIM[k].frames.map(f=>composeFrame(f,g)); }
 
 /* ============================ PARTÍCULAS ============================ */
 const parts=[];
@@ -389,10 +393,8 @@ function sparkle(x,y){ for(let i=0;i<6;i++){ const r=Math.random();
   addPart({x:x+(Math.random()-0.5)*6,y,vx:(Math.random()-0.5)*0.4,vy:-0.3-r*0.4,g:-0.002,life:25+r*15,max:40,col:PAL.teal,sz:1}); } }
 function ember(x,y){ const r=Math.random();
   addPart({x,y,vx:(Math.random()-0.5)*0.2,vy:-0.25-r*0.15,g:-0.003,life:20+r*14,max:34,col:r<0.5?PAL.amber:PAL.ember,sz:1}); }
-// Estela de la espada durante la fase de golpe (arco, no línea recta).
-function slashArc(p, idx, prog){
-  const f=p.facing, cx=p.x+p.w/2, cy=p.y+8;
-  let ax,ay;
+function slashArc(p,idx,prog){
+  const f=p.facing, cx=p.x+p.w/2, cy=p.y+8; let ax,ay;
   if(idx===1){ ax=cx+f*(8+prog*16); ay=cy+Math.sin(prog*3.1)*5; }
   else if(idx===2){ ax=cx+f*(6+prog*12); ay=cy+6-prog*16; }
   else { ax=cx+f*(8+prog*20); ay=cy+2; }
@@ -422,7 +424,6 @@ function buildLevel(){
   rect(57,26,4,3,1); rect(61,28,14,1,3);
   rect(62,24,2,5,1); rect(67,24,2,5,1); rect(72,24,2,5,1);
   rect(75,26,44,3,1);
-  // Torre: zigzag desplazado a la izquierda para librar el techo del puente.
   rect(84,22,4,1,2); rect(79,18,4,1,2); rect(75,14,4,1,2); rect(79,10,4,1,2);
   rect(83,10,10,2,1); rect(98,10,9,2,1); rect(93,25,5,1,3);
   rect(103,16,3,1,2);
@@ -464,31 +465,24 @@ function bakeTerrain(){
 
 /* ============================ FÍSICA / JUGADOR ============================ */
 let player=null, respawnPoint={x:25,y:190}, deaths=0, timeF=0, finalTime=0;
-const ATK_DUR=[[4,5,6],[3,5,6],[4,6,7]]; // anticipación / golpe / recuperación
+const ATK_DUR=[[4,5,6],[3,5,6],[4,6,7]];
 function resetLevel(){
   player={ x:level.spawn.x,y:level.spawn.y,w:12,h:18,vx:0,vy:0,facing:1,
     grounded:false,groundOneway:false,coyote:0,buffer:0,drop:0,jumpHeldPrev:false,runDustT:0,
-    dead:false,deathT:0,invuln:0,
-    rollT:0,rollCd:0,wall:0,landT:0,landHeavy:false,
-    atk:null,combo:0,
-    anim:'idle',animT:0,animF:0 };
+    dead:false,deathT:0,invuln:0,rollT:0,rollCd:0,wall:0,landT:0,landHeavy:false,
+    atk:null,combo:0,anim:'idle',animT:0,animF:0 };
   respawnPoint={x:level.spawn.x,y:level.spawn.y};
   deaths=0; timeF=0; finalTime=0; shake=0; toast=null; parts.length=0;
   for(const cp of level.checkpoints) cp.active=false;
   cam.x=clamp(player.x-VW/2,0,level.W*T-VW); cam.y=clamp(player.y-VH/2-12,0,level.H*T-VH);
   state='PLAY';
 }
-function setAnim(name){
-  if(player.anim!==name){ player.anim=name; player.animT=0; player.animF=0; }
-}
+function setAnim(name){ if(player.anim!==name){ player.anim=name; player.animT=0; player.animF=0; } }
 function stepAnim(){
   const p=player, a=ANIM[p.anim];
   if(++p.animT>=a.ticks[p.animF]){
     p.animT=0; p.animF++;
-    if(p.animF>=a.frames.length){
-      if(a.loop) p.animF=0;
-      else { p.animF=a.frames.length-1; p.animT=a.ticks[p.animF]; }
-    }
+    if(p.animF>=a.frames.length){ if(a.loop) p.animF=0; else { p.animF=a.frames.length-1; p.animT=a.ticks[p.animF]; } }
   }
 }
 function die(){
@@ -535,10 +529,7 @@ function wallCheck(p,dir){
   for(let r=r0;r<=r1;r++) if(solidAt(col,r)) return true;
   return false;
 }
-function startAttack(idx){
-  player.atk={idx,phase:0,t:0}; player.combo=idx;
-  sfx.swing();
-}
+function startAttack(idx){ player.atk={idx,phase:0,t:0}; player.combo=idx; sfx.swing(); }
 function stepPlayer(){
   const p=player;
   if(p.dead){ setAnim('death'); stepAnim(); if(--p.deathT<=0) respawn(); return; }
@@ -547,12 +538,9 @@ function stepPlayer(){
   if(p.rollCd>0)p.rollCd--;
   if(p.landT>0)p.landT--;
   if(!p.grounded&&p.coyote>0)p.coyote--;
-
   const L=Input.down('ArrowLeft','KeyA'), R=Input.down('ArrowRight','KeyD');
   const dir=(R?1:0)-(L?1:0);
   const atkPressed=Input.pressed('KeyJ','Mouse0');
-
-  // --- Rodar (K): bloquea ataque y salto mientras dura ---
   if(Input.pressed('KeyK')&&p.grounded&&p.rollT===0&&p.rollCd===0&&!p.atk){
     p.rollT=PH.rollT; p.rollCd=PH.rollCd; p.atk=null; sfx.roll(); dust(p.x+p.w/2,p.y+p.h,5);
   }
@@ -561,16 +549,14 @@ function stepPlayer(){
     p.vx=p.facing*PH.rollSpeed*(0.4+0.6*p.rollT/PH.rollT);
     if(p.rollT%5===0) dust(p.x+p.w/2-p.facing*6,p.y+p.h,1);
   } else {
-    // --- Movimiento suelo/aire ---
     let acc=p.grounded?PH.accG:PH.accA; const fri=p.grounded?PH.friG:PH.friA;
-    const atkLock=p.atk&&p.atk.phase<2; // peso comprometido durante el golpe
+    const atkLock=p.atk&&p.atk.phase<2;
     if(dir!==0&&!atkLock){
       if(p.vx!==0&&Math.sign(p.vx)!==dir) acc*=1.8;
       p.vx=clamp(p.vx+acc*dir,-PH.runMax,PH.runMax); p.facing=dir;
     } else if(!p.atk||p.atk.phase===2){
       if(Math.abs(p.vx)<=fri)p.vx=0; else p.vx-=Math.sign(p.vx)*fri;
     }
-    // --- Ataque por fases + combo (J / clic) ---
     if(atkPressed&&p.rollT===0){
       if(!p.atk) startAttack(1);
       else if(p.atk.phase===2&&p.atk.t>=2&&p.combo<3) startAttack(p.combo+1);
@@ -578,19 +564,18 @@ function stepPlayer(){
     if(p.atk){
       const a=p.atk, dur=ATK_DUR[a.idx-1];
       a.t++;
-      if(a.phase===1){ // fase de golpe: avance + estela en arco
+      if(a.phase===1){
         if(p.grounded) p.vx=clamp(p.vx+p.facing*0.45,-PH.runMax-1,PH.runMax+1);
         slashArc(p,a.idx,a.t/dur[1]);
       }
       if(a.t>=dur[a.phase]){ a.t=0; a.phase++; if(a.phase>2){ p.atk=null; p.combo=0; } }
     }
-    // --- Salto: buffer + coyote + caída de plataforma ---
     if(Input.pressed('Space','KeyW','ArrowUp')) p.buffer=PH.buffer;
     const downHeld=Input.down('ArrowDown','KeyS');
     if(p.buffer>0&&(p.grounded||p.coyote>0)&&!p.atk){
       if(downHeld&&p.groundOneway){ p.drop=10; p.buffer=0; p.grounded=false; p.y+=1; }
       else { p.vy=PH.jumpV; p.grounded=false; p.coyote=0; p.buffer=0; dust(p.x+p.w/2,p.y+p.h,4); sfx.jump(); }
-    } else if(p.buffer>0&&p.wall!==0){ // salto de pared
+    } else if(p.buffer>0&&p.wall!==0){
       p.vy=PH.wallJumpY; p.vx=-p.wall*PH.wallJumpX; p.facing=-p.wall;
       p.wall=0; p.buffer=0; dust(p.x+p.w/2,p.y+p.h/2,5); sfx.jump();
     }
@@ -598,22 +583,16 @@ function stepPlayer(){
     if(p.jumpHeldPrev&&!jHeld&&p.vy<0) p.vy*=PH.jumpCut;
     p.jumpHeldPrev=jHeld;
   }
-
-  // --- Gravedad con ápice y velocidad terminal ---
   let g=p.vy<0?PH.gUp:PH.gDown;
   if(!p.grounded&&Math.abs(p.vy)<PH.apexBand) g=PH.gApex;
   p.vy=Math.min(p.vy+g,PH.term);
-
   const wasG=p.grounded, prevVy=p.vy;
   moveX(p); moveY(p);
-
-  // --- Wall slide: pegado al muro mientras se pulsa hacia él ---
   p.wall=0;
   if(!p.grounded&&p.vy>0&&p.rollT===0&&dir!==0&&wallCheck(p,dir)){
     p.wall=dir; p.vy=Math.min(p.vy,PH.wallSlide);
     if(frame%6===0) dust(p.x+(dir>0?p.w:0),p.y+p.h-2,1);
   }
-
   if(p.grounded){
     p.coyote=PH.coyote;
     if(!wasG&&prevVy>1.6){
@@ -626,8 +605,6 @@ function stepPlayer(){
   if(p.grounded&&Math.abs(p.vx)>1.2&&p.rollT===0){
     if(--p.runDustT<=0){ p.runDustT=9; dust(p.x+p.w/2-p.facing*4,p.y+p.h,1); }
   } else p.runDustT=0;
-
-  // --- Selección de estado de animación (prioridades estrictas) ---
   if(p.rollT>0) setAnim('roll');
   else if(p.atk) setAnim('atk'+p.atk.idx);
   else if(p.wall!==0) setAnim('wall');
@@ -636,11 +613,9 @@ function stepPlayer(){
   else if(Math.abs(p.vx)>1.3) setAnim('run');
   else if(Math.abs(p.vx)>0.3) setAnim('walk');
   else setAnim('idle');
-  // El frame de ataque/rodar sigue la fase real, no el reloj de la animación.
   if(p.atk){ p.animF=p.atk.phase; p.animT=0; }
   if(p.rollT>0){ p.animF=Math.min(3,Math.floor((PH.rollT-p.rollT)/5)); p.animT=0; }
   stepAnim();
-
   if(touchSpikes(p)||p.y>level.H*T+30){ die(); return; }
   for(const cp of level.checkpoints){
     if(!cp.active&&overlap(p.x,p.y,p.w,p.h,cp.x-2,cp.top-18,12,18)){
@@ -796,10 +771,9 @@ function drawPlayer(){
   const g=sel?'F':'M';
   const frames=SPRITES[g][player.anim]||SPRITES[g].idle;
   const img=frames[Math.min(player.animF,frames.length-1)];
-  // Pies del frame (y=30) alineados con la base del hitbox: dibujo 1:1.
-  const px=Math.round(player.x+player.w/2-16), py=Math.round(player.y+player.h-30);
+  const px=Math.round(player.x+player.w/2-FX), py=Math.round(player.y+player.h-FY);
   if(player.dead&&player.deathT<16) ctx.globalAlpha=player.deathT/16;
-  if(player.facing<0){ ctx.save(); ctx.translate(px+32,py); ctx.scale(-1,1); ctx.drawImage(img,0,0); ctx.restore(); }
+  if(player.facing<0){ ctx.save(); ctx.translate(px+FW,py); ctx.scale(-1,1); ctx.drawImage(img,0,0); ctx.restore(); }
   else ctx.drawImage(img,px,py);
   ctx.globalAlpha=1;
 }
@@ -816,26 +790,26 @@ function drawHUD(){
 }
 function drawTitle(){
   ctx.globalAlpha=0.58; ctx.fillStyle=PAL.bg0; ctx.fillRect(0,0,VW,VH); ctx.globalAlpha=1;
-  textS('UMBRAL',VW/2,14,PAL.amber,4,'center');
-  textS('ETAPA 2 · ANIMACIONES',VW/2,44,PAL.bone,1,'center');
-  textS('ELIGE PERSONAJE',VW/2,54,'#8fa2bd',1,'center');
+  textS('UMBRAL',VW/2,10,PAL.amber,3,'center');
+  textS('ETAPA 2 · ANIMACIONES',VW/2,30,PAL.bone,1,'center');
+  textS('ELIGE PERSONAJE',VW/2,40,'#8fa2bd',1,'center');
   const names=['EXPLORADOR','EXPLORADORA'];
   for(let i=0;i<2;i++){
     const cx=i===0?110:210, on=sel===i;
-    ctx.fillStyle=PAL.stone; ctx.fillRect(cx-24,118,48,3);
-    ctx.fillStyle=PAL.seam; ctx.fillRect(cx-24,121,48,2);
+    ctx.fillStyle=PAL.stone; ctx.fillRect(cx-26,124,52,3);
+    ctx.fillStyle=PAL.seam; ctx.fillRect(cx-26,127,52,2);
     if(on){ ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=0.5;
-      ctx.drawImage(glowT,cx-24,66); ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over'; }
+      ctx.drawImage(glowT,cx-24,70); ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over'; }
     ctx.globalAlpha=on?1:0.55;
     const idle=SPRITES[i?'F':'M'].idle[Math.floor(frame/32)%2];
-    ctx.drawImage(idle,0,0,32,32,cx-32,54,64,64); // escalado entero ×2
+    ctx.drawImage(idle,0,0,FW,FH,cx-FW,44,FW*2,FH*2); // ×2 entero
     ctx.globalAlpha=1;
-    textS(names[i],cx,126,on?PAL.amber:'#5a708f',1,'center');
-    if(on&&frame%40<25){ textS('←',cx-42,84,PAL.teal); textS('→',cx+36,84,PAL.teal); }
+    textS(names[i],cx,132,on?PAL.amber:'#5a708f',1,'center');
+    if(on&&frame%40<25){ textS('←',cx-50,80,PAL.teal); textS('→',cx+44,80,PAL.teal); }
   }
-  textS('←→ ELEGIR · ENTER COMENZAR',VW/2,140,PAL.teal,1,'center');
-  textS('J ATACAR · K RODAR · MURO+SALTO',VW/2,152,'#8fa2bd',1,'center');
-  textS('R REINICIAR · ESC PAUSA · M SONIDO',VW/2,164,'#5a708f',1,'center');
+  textS('←→ ELEGIR · ENTER COMENZAR',VW/2,144,PAL.teal,1,'center');
+  textS('J ATACAR · K RODAR · MURO+SALTO',VW/2,155,'#8fa2bd',1,'center');
+  textS('R REINICIAR · ESC PAUSA · M SONIDO',VW/2,166,'#5a708f',1,'center');
 }
 function drawPause(){
   ctx.globalAlpha=0.6; ctx.fillStyle=PAL.bg0; ctx.fillRect(0,0,VW,VH); ctx.globalAlpha=1;
